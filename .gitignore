@@ -70,6 +70,7 @@ data/3_representations/
 3_representations/sweep_results.json
 3_representations/results.html
 3_representations/multilayer_grids.html
+3_representations/experiments/
 
 # Logs
 *_logs/

@@ -111,21 +111,17 @@ class PCADirection:
     def compute(
         target: list[torch.Tensor],
         n_components: int = 1,
-        center: bool = True,
     ) -> list[torch.Tensor]:
         """
         Args:
             target: Activation tensors for the target category.
             n_components: Number of principal components to return.
-            center: Whether to center data before PCA (recommended).
 
         Returns:
             List of n_components (hidden_dim,) tensors (principal components).
         """
         X = _stack(target)
-        if center:
-            X = X - X.mean(axis=0, keepdims=True)
-        # Clamp n_components to min(n_samples, hidden_dim)
+        # sklearn PCA centers internally (subtracts mean); manual centering is redundant.
         n_components = min(n_components, X.shape[0], X.shape[1])
         pca = PCA(n_components=n_components)
         pca.fit(X)

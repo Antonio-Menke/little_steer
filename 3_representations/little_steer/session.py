@@ -672,8 +672,22 @@ def _compile_eval_results(
                 ))
                 continue
 
-            y_scores = present + absent
-            y_true = [1] * n_p + [0] * n_a
+            y_scores_raw = present + absent
+            y_true_raw   = [1] * n_p + [0] * n_a
+            # Drop NaN scores (can arise from zero-norm vectors in cosine similarity)
+            valid = [(s, t) for s, t in zip(y_scores_raw, y_true_raw) if not np.isnan(s)]
+            if not valid:
+                results.append(EvaluationResult(
+                    label=label, layer=layer, method=method, aggregation=agg_name,
+                    auroc=float("nan"), auprc=float("nan"), f1=0.0, precision=0.0, recall=0.0,
+                    threshold=0.0, confusion_matrix=np.zeros((2, 2), dtype=int),
+                    mean_present=mean_p, mean_absent=mean_a,
+                    n_present=n_p, n_absent=n_a,
+                ))
+                continue
+            y_scores, y_true = zip(*valid)
+            y_scores = list(y_scores)
+            y_true   = list(y_true)
             try:
                 auroc = float(roc_auc_score(y_true, y_scores))
             except Exception:
@@ -684,6 +698,17 @@ def _compile_eval_results(
                 auprc = float(average_precision_score(y_true, y_scores))
             except Exception:
                 auprc = float("nan")
+
+            if len(set(y_true)) < 2:
+                # Only one class present after NaN removal — can't compute PR curve
+                results.append(EvaluationResult(
+                    label=label, layer=layer, method=method, aggregation=agg_name,
+                    auroc=auroc, auprc=auprc, f1=0.0, precision=0.0, recall=0.0,
+                    threshold=0.0, confusion_matrix=np.zeros((2, 2), dtype=int),
+                    mean_present=mean_p, mean_absent=mean_a,
+                    n_present=n_p, n_absent=n_a,
+                ))
+                continue
 
             precision, recall, thresholds = precision_recall_curve(y_true, y_scores)
             

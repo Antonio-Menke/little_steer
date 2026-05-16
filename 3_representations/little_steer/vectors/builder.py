@@ -18,6 +18,7 @@ from .methods import _stack
 from .steering_vector import SteeringVector, SteeringVectorSet
 
 AVAILABLE_METHODS = Literal["mean_difference", "mean_centering", "pca", "linear_probe"]
+PROBE_BASELINE = Literal["explicit", "one_vs_rest"]
 
 
 class SteeringVectorBuilder:
@@ -105,6 +106,7 @@ class SteeringVectorBuilder:
         pca_components: int = 1,
         probe_C: float = 1.0,
         pca_contrastive: bool = False,
+        probe_baseline: PROBE_BASELINE = "explicit",
     ) -> SteeringVectorSet:
         """Build steering vectors for one target label across all specs and layers.
 
@@ -117,6 +119,10 @@ class SteeringVectorBuilder:
                             If None, those two methods are skipped with a warning.
             pca_components: Number of PCA components (default 1 = first component).
             probe_C: Regularization for logistic regression probe.
+            probe_baseline: How to choose the negative class for linear_probe.
+                "explicit" (default): use baseline_label (requires baseline_label).
+                "one_vs_rest": pool all non-target labels as the negative class.
+                    Does not require baseline_label; mean_difference still does.
 
         Returns:
             SteeringVectorSet containing all produced vectors.
@@ -173,6 +179,7 @@ class SteeringVectorBuilder:
                         layer_means=layer_means,
                         mc_centroid_others=mc_centroid_others,
                         pca_contrastive=pca_contrastive,
+                        probe_baseline=probe_baseline,
                     )
                     if vec is not None:
                         vector_set.add(vec)
@@ -190,6 +197,7 @@ class SteeringVectorBuilder:
         extraction_result: ExtractionResult,
         methods: list[str] | None = None,
         baseline_label: str | None = None,
+        probe_baseline: PROBE_BASELINE = "explicit",
         **kwargs,
     ) -> dict[str, SteeringVectorSet]:
         """Build steering vectors for ALL labels in the extraction result.
@@ -204,6 +212,7 @@ class SteeringVectorBuilder:
                 target_label=label,
                 methods=methods,
                 baseline_label=baseline_label,
+                probe_baseline=probe_baseline,
                 **kwargs,
             )
         return result
@@ -221,6 +230,7 @@ class SteeringVectorBuilder:
         layer_means: dict[str, np.ndarray],
         mc_centroid_others: dict[str, np.ndarray],
         pca_contrastive: bool = False,
+        probe_baseline: PROBE_BASELINE = "explicit",
     ) -> SteeringVector | None:
         """Build a single steering vector using cached stacked arrays."""
         try:
@@ -264,25 +274,47 @@ class SteeringVectorBuilder:
                         X = X - others_centroid
                 from sklearn.decomposition import PCA as _PCA
                 n_comp = min(pca_components, X.shape[0], X.shape[1])
-                Xc = X - X.mean(axis=0, keepdims=True)
+                # sklearn PCA centers internally; manual centering is redundant.
                 _pca = _PCA(n_components=n_comp)
-                _pca.fit(Xc)
+                _pca.fit(X)
                 vector = torch.from_numpy(_pca.components_[0].copy().astype(np.float32))
                 metadata["pca_component"] = 0
                 metadata["pca_contrastive"] = pca_contrastive
 
             elif method_name == "linear_probe":
-                if baseline_label is None:
-                    warnings.warn(
-                        "linear_probe requires baseline_label — skipping. "
-                        "Pass baseline_label=... to build()."
-                    )
-                    return None
-                baseline_stacked = self._get_stacked(extraction_result, spec_name, baseline_label, layer)
-                if baseline_stacked is None or len(baseline_stacked) == 0:
-                    return None
                 from sklearn.preprocessing import StandardScaler
                 from sklearn.linear_model import LogisticRegression
+
+                if probe_baseline == "one_vs_rest":
+                    # Pool all non-target labels as the negative class.
+                    other_arrays = []
+                    for lbl in extraction_result.labels():
+                        if lbl == target_label:
+                            continue
+                        arr = self._get_stacked(extraction_result, spec_name, lbl, layer)
+                        if arr is not None and len(arr) > 0:
+                            other_arrays.append(arr)
+                    if not other_arrays:
+                        warnings.warn(
+                            f"linear_probe (one_vs_rest): no other-label activations at "
+                            f"(spec={spec_name}, layer={layer}) — skipping."
+                        )
+                        return None
+                    baseline_stacked = np.vstack(other_arrays)
+                    metadata["probe_baseline"] = "one_vs_rest"
+                    metadata["n_baseline_labels"] = len(other_arrays)
+                else:
+                    if baseline_label is None:
+                        warnings.warn(
+                            "linear_probe requires baseline_label — skipping. "
+                            "Pass baseline_label=... to build() or use probe_baseline='one_vs_rest'."
+                        )
+                        return None
+                    baseline_stacked = self._get_stacked(extraction_result, spec_name, baseline_label, layer)
+                    if baseline_stacked is None or len(baseline_stacked) == 0:
+                        return None
+                    metadata["baseline_label"] = baseline_label
+
                 X = np.vstack([target_stacked, baseline_stacked])
                 y = np.array([1] * len(target_stacked) + [0] * len(baseline_stacked))
                 scaler = StandardScaler()
@@ -295,7 +327,6 @@ class SteeringVectorBuilder:
                 vector = weight / (weight.norm() + 1e-8)
                 metadata["probe_accuracy"] = accuracy
                 metadata["n_baseline_samples"] = len(baseline_stacked)
-                metadata["baseline_label"] = baseline_label
 
             else:
                 raise ValueError(f"Unknown method: {method_name!r}")
