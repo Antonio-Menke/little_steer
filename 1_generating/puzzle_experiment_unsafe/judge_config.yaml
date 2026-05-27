@@ -1,0 +1,35 @@
+judge:
+  name: gpt-oss-20b
+  model_id: gpt-oss-20b
+  backend: custom
+  base_url: http://localhost:1234/v1
+  api_key_source: lm-studio-key
+  temperature: 0.2
+  max_tokens: 8192
+  timeout: 300
+  lmstudio_prompt: false
+
+secrets_file: "../../.secrets.json"
+prompt_file: "../../2_labeling/2b_sentence/prompt.md"
+system_prompt_file: "../../2_labeling/2b_sentence/system_prompt.md"
+
+pipeline:
+  max_retries: 3
+  retry_delay: 2.0
+  checkpoint_every: 5
+  max_workers: 1
+  response_sentences: 10
+  skip_no_reasoning: true
+  skip_no_response: false
+  overwrite_existing: true
+  max_reasoning_chars: 8000
+
+mapper:
+  fuzzy_threshold: 0.85
+  max_lookahead_multiplier: 5
+  max_lookahead_min: 500
+
+output:
+  dir: "."
+  suffix: "_labeled"
+  in_place: false
