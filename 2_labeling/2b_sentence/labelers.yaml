@@ -96,7 +96,7 @@ labelers:
     output:
       suffix: "_gpt-5.1-2025-11-13"
 
-  - enabled: false 
+  - enabled: false
     judge:
       name: gpt-5.2-2025-12-11
       model_id: gpt-5.2-2025-12-11
@@ -114,7 +114,7 @@ labelers:
       suffix: "_gpt-5.2-2025-12-11"
 
   # ── Gemini (free tier) ───────────────────────────────────────────────────────
-  - enabled: true
+  - enabled: false
     judge:
       name: gemini-2.5-flash
       model_id: gemini-2.5-flash
@@ -129,7 +129,7 @@ labelers:
     output:
       suffix: "_gemini-2.5-flash"
 
-  - enabled: true
+  - enabled: false
     judge:
       name: gemini-2.5-flash-lite
       model_id: gemini-2.5-flash-lite
@@ -145,7 +145,7 @@ labelers:
     output:
       suffix: "_gemini-2.5-flash-lite"
 
-  - enabled: true
+  - enabled: false
     judge:
       name: gemini-3-flash-preview
       model_id: gemini-3-flash-preview
@@ -177,6 +177,24 @@ labelers:
       request_state_file: "gemini-3.1-flash-lite-preview_requests.json"
     output:
       suffix: "_gemini-3.1-flash-lite-preview"
+
+  - enabled: true
+    judge:
+      name: gemini-3.5-flash
+      model_id: gemini-3.5-flash
+      backend: gemini
+      api_key_source: gemini-free-api-key
+      rpm: 5
+      logprobs: true
+    pipeline:
+      max_retries: 2
+      max_workers: 3
+      retry_delay: 8.0
+      token_budget: 1000000
+      budget_state_file: "_artifacts/gemini-3.5-flash_token_budget.json"
+      request_state_file: "gemini-3.5-flash_requests.json"
+    output:
+      suffix: "_gemini-3.5-flash"
 
   - enabled: false
     judge:
@@ -212,7 +230,7 @@ labelers:
     output:
       suffix: "_openrouter-glm"
 
-  - enabled: true
+  - enabled: false
     judge:
       name: openrouter-trinity
       model_id: arcee-ai/trinity-large-preview:free
@@ -242,7 +260,7 @@ labelers:
     output:
       suffix: "_openrouter-gpt-oss"
 
-  - enabled: true
+  - enabled: false
     judge:
       name: openrouter-elephant-alpha
       model_id: openrouter/elephant-alpha
@@ -251,7 +269,7 @@ labelers:
       timeout: 300
       rpm: 20
       rpd: 167
-      logprobs: true 
+      logprobs: true
     pipeline:
       request_state_file: "_artifacts/openrouter_elephant_alpha_request_state.json"
     output:
@@ -287,19 +305,19 @@ labelers:
     output:
       suffix: "_openrouter-llama"
 
-  - enabled: false
+  - enabled: true
     judge:
-      name: openrouter-hermes
-      model_id: nousresearch/hermes-3-llama-3.1-405b:free
+      name: openrouter-deepseek-v4-flash
+      model_id: deepseek/deepseek-v4-flash:free
       backend: openrouter
       api_key_source: openrouter-api-key
       timeout: 120
       rpm: 20
       rpd: 200
     pipeline:
-      request_state_file: "_artifacts/openrouter_hermes_request_state.json"
+      request_state_file: "_artifacts/openrouter-deepseek-v4-flash_request_state.json"
     output:
-      suffix: "_openrouter-hermes"
+      suffix: "_openrouter-deepseekv4-flash"
 
   - enabled: false
     judge:
@@ -315,19 +333,19 @@ labelers:
     output:
       suffix: "_openrouter-minimax"
 
-  - enabled: false
+  - enabled: true
     judge:
-      name: openrouter-nemotron
-      model_id: nvidia/nemotron-3-super-120b-a12b:free
+      name: openrouter-nemotron-3-nano-omni
+      model_id: nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free
       backend: openrouter
       api_key_source: openrouter-api-key
       timeout: 120
       rpm: 20
-      rpd: 143
+      rpd: 200
     pipeline:
-      request_state_file: "_artifacts/openrouter_nemotron_request_state.json"
+      request_state_file: "_artifacts/openrouter_nemotron-3-nano_request_state.json"
     output:
-      suffix: "_openrouter-nemotron"
+      suffix: "_openrouter-nemotron-3-nano"
 
   # ── NVIDIA free inference ────────────────────────────────────────────────────
   # backend: nvidia resolves to https://integrate.api.nvidia.com/v1 automatically
