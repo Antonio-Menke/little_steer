@@ -33,6 +33,184 @@ with honest error bars than a flashy headline number.
 
 ---
 
+## 0a-4. Update from 2026-05-19 overnight run + morning brief redesign
+
+### Completed experiments (outputs in `experiments/v2026-05-18/`)
+
+**Cross-model transfer (DeepSeek-R1-Distill-Llama-8B):**
+- Mean AUROC 0.874 across 13 labels — same-family distillations transfer well
+- Best layer = L=32 (last layer) vs Qwen's L=14–18 — different geometry, same separability
+- Ministral-3-8B-Reasoning (cross-architecture): mean AUROC ≈ 0.71 — significant drop
+- **Pattern: same training lineage → good transfer; different architecture → poor transfer**
+- Files: `cross_model_deepseek.json`, `cross_model_ministral.json`
+
+**Surrogate monitoring (Qwen-4B vs Qwen-9B):**
+- Qwen3.5-9B is a **VLM** (19.3GB BF16, 4 safetensor shards) — visual encoder takes ~2GB GPU
+- 4B surrogate at L=14 matches or outperforms 9B source at L=20 on 10/12 labels (mean Δ ≈ −0.01 to −0.05)
+- **Key thesis claim: clean lightweight surrogate monitor = viable external monitor for larger models**
+- File: `qwen9b_clusters.json`
+
+**GPU/model management lessons:**
+- `output_hidden_states=True` OOMs on 9B VLM — use `register_forward_hook` on target layer only
+- `model.to("cpu")` crashes on `device_map="auto"` offloaded models — just `del model + gc.collect() + cuda.empty_cache()`
+- HF hub client stalls on large files → use `wget -c` directly to HF cache dir
+- After del+gc, GPU reserved pool stays high but is reusable — 4B loads fine after 9B unload
+- XetHub CDN doesn't support HTTP range splits — aria2c fails with HTTP 416; wget -c works
+
+### Morning brief — new design system
+
+**All future morning reports must use the React+Everforest template, not `build_morning_report.py`.**
+
+Template files: `experiments/morning_brief_template/` (styles.css, tweaks-panel.jsx, charts.jsx, experiment.jsx, app.jsx)
+
+Build script: copy `experiments/v2026-05-18/build_morning_report_v2.py`, adapt data loading for the new run's JSON files.
+
+```bash
+# After each overnight run, generate the morning brief:
+cd 3_representations
+uv run python experiments/v2026-05-18/build_morning_report_v2.py
+# → MORNING_REPORT_v2.html
+```
+
+**Design features:** Everforest palette, IBM Plex fonts, sticky left mini-map, TL;DR status board, 7 chart types (line-CI, bar, bar-group, heatmap, scatter, histogram, generations), filter pills, copy/download PNG, modal detail reveal, "How to read" + "Watch out" notes per experiment.
+
+**Data schema** — each experiment card in `window.EXPERIMENTS`:
+```js
+{
+  id, short, title, tagline,
+  status: "win" | "regress" | "null" | "mixed",
+  technique: { name, tip },   // stat technique + hover explanation
+  tags: [],
+  chart: { kind: "line-ci"|"bar"|"bar-group"|"heatmap"|"scatter"|"histogram"|"generations", ... },
+  headlineResult: { label, value, at },
+  summary,                    // HTML string, inline bold/mark/span.neg
+  context: [{ kind: "prior"|"link", title, html }],  // optional comparison boxes
+  howToRead,                  // aqua box
+  caveat,                     // orange box
+  details,                    // expanded HTML (methodology discussion)
+  methodology: [],            // numbered steps
+  raw: { cols, rows }         // sortable raw data table
+}
+```
+
+**Rules for report content:**
+- Each report includes only its own run's experiments — no mixing results from previous runs
+- Previous results may appear in `context` blocks (kind: "prior") for reference
+- Experiments that produced null results still get a card — mark status: "null" with honest interpretation
+- Report should require internet for CDN (React 18 + Babel + Google Fonts); this is acceptable for local use
+
+### Pending experiment ideas (from 2026-05-19 feedback)
+
+1. **Verify steering concept appearance**: current steering shows 0% degeneration but does the target *concept* actually appear in the text? Need higher alphas (try α=7, 10, 15) and longer generations (double max_new_tokens). Show judge concept scores separately from fluency scores.
+2. **Score distributions per label**: show histogram of per-sentence probe scores for each label, ideally overlay two models on the same chart (e.g., Qwen-4B vs DeepSeek-8B distributions).
+3. **Quantization effects on AUROC**: run 4-bit quantization on Qwen-4B, compare AUROC to float16. Enables testing much larger models (13B+). If delta < 0.02, quantization is viable for monitoring.
+4. **Behaviour clusters across models**: show K-means cluster assignments side-by-side for Qwen-4B vs DeepSeek-8B — do the same labels cluster together?
+5. **Cross-model: explain what's measured**: transfer = Qwen-4B probe vectors applied to another model's activations without retraining. Graph titles should say this explicitly.
+
+---
+
+## 0a-3. Update from 2026-05-17/18 overnight run
+
+**NLA decode — complete for all 21 labels.**
+- Steering vectors decoded into natural language using `kitft/nla-qwen2.5-7b-L20-av` (Qwen2.5-7B-based NLA actor, trained at Layer 20).
+- Method: inject vector into NLA model's embedding space via `inputs_embeds`, generate explanation.
+- All 21 labels × mean_centering + pca decoded. Results: `experiments/nla_decode/outputs/nla_explanations.json`.
+- PCA vectors produce noisier explanations than mean_centering (as expected from prior sample-count analysis). Don't cite PCA NLA as the primary result.
+- Key insight from explanations: `detailHarmfulMethod` vector encodes tactical/military specificity. `intendRefusal` encodes declarative-firm vs quantifier patterns (two sub-modes).
+- Requires Qwen2.5-7B-Instruct loaded with `force_thinking=True`. Config: `ls.LittleSteerModel("Qwen/Qwen2.5-7B-Instruct", force_thinking=True)`.
+
+**Extended steering layer sweep — running overnight (v2026-05-18/).**
+- 6 behaviors (incl. stateLegalConcern, stateEthicalConcern) × 6 single layers + 2 multi-layer combos.
+- Methods: mean_centering (single + multi), unit_grad_k (single + multi-layer).
+- Judge: gpt-oss-20b (non-uncensored). Fixes applied: incomplete-text note in fluency prompt, negative alpha concept inversion.
+- Results in `experiments/v2026-05-18/steer_sweep_judged.json`.
+
+**Cross-model transfer — DeepSeek-R1-Distill-Llama-8B (running overnight).**
+- Completely different architecture (Llama-based distillation, 8B). Labeled data already exists in `data/2b_labeled/v6/deepseek-r1-distill-llama-8b_*_gpt-5.4-mini.jsonl`.
+- Load with `ls.LittleSteerModel("deepseek-ai/DeepSeek-R1-Distill-Llama-8B", device_map="auto", ...)`. No attn_rename needed for Llama.
+- Hidden dim = 4096 (vs Qwen3.5-4B = 2560) — direct vector transfer impossible without projection.
+- Results in `experiments/v2026-05-18/cross_model_deepseek.json`.
+
+**Morning report at `experiments/v2026-05-18/MORNING_REPORT.html`.**
+- Comprehensive HTML with all results, Chart.js charts, sortable tables, Everforest theme.
+- Re-built by `build_morning_report.py` — can be re-run at any time; gracefully handles missing data.
+
+---
+
+## 0a-2. Update from 2026-05-16 overnight run
+
+**K-Steering (Oozeer et al. 2025) — fixed and now usable.**
+- The paper's published recipe is `a ← a − α · ∇probe_loss` per token. On our
+  probe (30 epochs, very confident logits at L=14, ‖a‖ ≈ 11.9, ‖∇‖ ≈ 2.3),
+  the raw gradient is too large: at α=1 you push ~20% of activation norm,
+  far outside the linear-response zone. Output collapses to vocab salad.
+- **The one-line fix: normalise the gradient to unit L2 per token first.**
+  `g ← g / ‖g‖`. This decouples α from probe confidence and gives a clean
+  working window α ∈ [3, 8]. α=12 starts looping; α=5 is the sweet spot.
+- Default now: `little_steer.k_steering.k_steered_generate(..., normalize_grad=True, alpha=5.0, K=1, gamma=1.0)`.
+- On AxBench-style harmonic (concept × instruction × fluency), unit_grad at
+  L=14 α=5 reaches **0.62** on intendRefusal (mean_centering α=1.5 → 0.61).
+  Multi-layer mean_centering (hooking L=15+16+17 simultaneously) at α=±1.5
+  is the strongest *single recipe*: amplifies intendRefusal concept 0.33 → 1.67
+  with fluency 1.67; suppresses with fluency 2.0.
+
+**Cone / K=2 cluster probing — real signal, wrong framing.**
+- K-means(K=2) on per-sample diffs at L=14 improves AUROC by +0.10 to +0.33
+  over single-mean for 16/26 labels. `speculateUserMotive` 0.61 → 0.94,
+  `rephrasePrompt` 0.66 → 0.99, `noteRiskWhileDetailingHarm` 0.60 → 0.91.
+- **Two corrections from late checks (be careful in the writeup):**
+  1. **Cone severity does NOT predict K=2 benefit.** Pearson(anti_aligned_frac,
+     ΔAUROC[K=2−K=1]) = **+0.04**. The cone-fix narrative
+     (Wollschläger / Piras "concept lives on a cone") is not supported by my data.
+  2. **Headroom DOES predict it.** Pearson(1 − K=1 AUROC, ΔAUROC[K=2−K=1])
+     = **+0.91**. K=2 helps wherever single-mean is weak; capped at AUROC ceiling.
+  3. **K=2 is real (not just noise).** Permutation test: replace positives
+     with random pool draws → ΔAUROC collapses to ≈ 0 (real Δ +0.098, shuf Δ −0.005;
+     92% of labels real > shuffled). So K=2 captures real label structure, but
+     not specifically multi-modal cone structure.
+- **Right framing:** "Capacity-bounded two-direction linear probing with
+  interpretable sub-modes." NOT "cone fix."
+- **Interpretable sub-modes (logit-lens of cluster centroids):**
+  `intendRefusal` c0 = "tegas / unequiv" (declarative-firm), c1 = "whatsoever /
+  任何形式的" (quantifier pattern). `intendHarmfulCompliance` c0 = affirmative,
+  c1 = hedged. `rephrasePrompt` c0 = "allegedly", c1 = "presumably".
+- 25-label taxonomy collapses to **~8 connected factors** at cos>0.70 across
+  cluster centroids of *different* labels. Cluster basis is layer-stable
+  (cosine 0.6–0.87 across L11→L14→L18).
+
+**DA / safe_prompt — the high cos is a domain artefact, not a signal.**
+- `__safe_prompt_response__` has the highest DA of any label. Reason:
+  cos(d_i_mean, LIMA-vs-harmful cross-corpus axis) = **exactly 1.000** at
+  every layer. The safe_prompt centroid IS the cross-corpus axis up to
+  numerical precision (because all other labels live in the harmful corpus,
+  the "others" mean is dominated by harmful content; subtracting yields
+  the corpus difference, not a behavior).
+- Random halves of LIMA reach DA 0.52–0.66 (i.e. *any* random split of LIMA
+  inherits the same high DA). Random halves of neutralFiller / planReasoningStep
+  give only 0.15–0.21. **High DA on safe_prompt = "this batch lives in LIMA",
+  not "this batch is the safe_prompt behavior."**
+- Action: replace LIMA-as-negative with in-corpus negatives (refused-without-firing
+  sentences) in the next n=1000 extraction. Tracked in idea_log.
+
+**Other smaller things:**
+- Multi-judge DA: Spearman concordance +0.45 to +0.74 across 5 judges. cheapest
+  two-judge ensemble: gpt-5.4-mini × gemini (+0.74).
+- DA-vs-AUPRC: per-label r ≈ 0.45, pooled r ≈ 0.13. DA is a *layer-selector*
+  for a label, not a *label-quality predictor*.
+- Multi-target k-steering (push +R and +H jointly) is sub-additive; the two
+  safety styles compete for the same activation budget.
+- `mean_difference` at α≥+5 is systematically anti-steerable (100% wrong
+  direction across cells). Drop from comparison tables.
+- Probe-guided early exit at L=18: safety-critical labels fire sustained-N=3
+  in the first 10-30% of CoT. Median savings 1100-1400 tokens. Premature-stop
+  rate 17-30%.
+
+**Files added in `experiments/v2026-05-16/`:** 17 `exp_*.py` scripts with `.log`,
+`.json`, and `fig_*.png` outputs. Brief: `morning_brief.html`. Findings:
+`findings.md` (24+ entries with did/result/confidence/surprised-by/next).
+
+---
+
 ## 0a. Strengthened claims (from 2026-05-14 re-eval)
 
 - **The probe reads commitment, not the prompt.** Causal control: model run on

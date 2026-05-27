@@ -173,7 +173,9 @@ When a grid of cards is needed:
 
 ### Typography
 
-Use [Inter](https://fonts.google.com/specimen/Inter) (from Google Fonts).
+**For morning brief / experiment reports:** use **IBM Plex Sans + IBM Plex Mono** (see `3_representations/experiments/morning_brief_template/`).
+
+**For other web pages:** use [Inter](https://fonts.google.com/specimen/Inter).
 
 ```html
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -187,6 +189,10 @@ body {
   color:       var(--fg);
 }
 ```
+
+### Morning Briefs (Experiment Reports)
+
+All nightly experiment reports use the React template at `3_representations/experiments/morning_brief_template/`. Do **not** build reports with bare HTML/CSS strings from Python. See `3_representations/AGENTS.md` § 0a-4 for the full schema and build instructions.
 
 ---
 

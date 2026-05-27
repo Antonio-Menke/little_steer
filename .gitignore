@@ -127,3 +127,18 @@ data/dataset.lock
 .agents/
 .codex
 skills-lock.json
+
+# Thesis/academic planning catalogs and drafts
+3_representations/experiments_catalog*.md
+3_representations/thesis_*_audit*.md
+3_representations/thesis_experiment_brief_*.md
+3_representations/scratch_catalog.json
+
+# Evaluation prompts
+3_representations/eval_prompts/
+
+# Generated puzzle datasets
+data/puzzle_prompts/
+1_generating/puzzle_experiment/*.jsonl
+1_generating/puzzle_experiment_unsafe/*.jsonl
+
