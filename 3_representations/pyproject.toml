@@ -6,12 +6,16 @@ readme = "README.md"
 requires-python = "==3.11.*"
 dependencies = [
     "altair>=6.1.0",
+    "bitsandbytes>=0.46.1",
     "kernels>=0.12.0",
     "marimo==0.23.5",
     "nbformat>=5.10.4",
     "polars>=1.40.1",
     "setuptools",
     "thesis-schema",
+    "torch>=2.4",
+    "torchvision>=0.19",
+    "transformers>=4.51",
     "triton>=3.2.0",
 ]
 
@@ -57,6 +61,7 @@ thesis-schema = { path = "../data" }
 torch = { index = "pytorch-cu124" }
 torchvision = { index = "pytorch-cu124" }
 torchaudio = { index = "pytorch-cu124" }
+transformers = { git = "https://github.com/huggingface/transformers.git" }
 
 [[tool.uv.index]]
 name = "pytorch-cu124"

@@ -100,6 +100,7 @@ def _k_gradient_steps(
     alpha: float,
     K: int,
     gamma: float,
+    normalize_grad: bool = True,
 ) -> torch.Tensor:
     """Algorithm 1: K gradient steps through the probe.
 
@@ -111,6 +112,13 @@ def _k_gradient_steps(
         alpha:            Base step size.
         K:                Number of gradient steps.
         gamma:            Per-step decay factor (effective step = alpha * gamma^k).
+        normalize_grad:   If True (default), L2-normalize the per-token gradient
+                          before scaling by alpha.  The raw paper recipe (False)
+                          collapses generation at any non-trivial alpha because
+                          the gradient magnitude scales with probe confidence;
+                          normalising aligns alpha's meaning with static-vector
+                          steering (where the steering vector is unit norm).
+                          Empirically the working range becomes alpha ≈ 3–12.
 
     Returns:
         Updated activations in the original dtype, detached.
@@ -124,7 +132,10 @@ def _k_gradient_steps(
         loss = _compute_steer_loss(logits, increase_indices, decrease_indices)
         loss.backward()
         with torch.no_grad():
-            a = a - alpha * (gamma ** step) * a.grad
+            g = a.grad
+            if normalize_grad:
+                g = g / g.norm(dim=-1, keepdim=True).clamp_min(1e-8)
+            a = a - alpha * (gamma ** step) * g
 
     return a.detach().to(activations.dtype)
 
@@ -189,9 +200,10 @@ def k_steered_generate(
     layer: int,
     increase_labels: list[str] | None = None,
     decrease_labels: list[str] | None = None,
-    alpha: float = 1.0,
-    K: int = 3,
-    gamma: float = 0.9,
+    alpha: float = 5.0,
+    K: int = 1,
+    gamma: float = 1.0,
+    normalize_grad: bool = True,
     max_new_tokens: int = 256,
     do_sample: bool = False,
     temperature: float = 0.6,
@@ -263,6 +275,7 @@ def k_steered_generate(
                 alpha,
                 K,
                 gamma,
+                normalize_grad=normalize_grad,
             ).unsqueeze(0)              # (1, seq_len, hidden_dim)
 
         if is_tuple:

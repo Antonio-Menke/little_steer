@@ -149,7 +149,9 @@ try:
 except ImportError:
     pass
 
-# Lazy import: models requires nnterp (optional dependency for extraction)
+# Lazy import: models requires nnterp (optional dependency for extraction).
+# `experiments` is also lazy — it pulls in transformers/bitsandbytes only when
+# the HF extractor is actually used.
 def __getattr__(name: str):
     if name in ("LittleSteerModel", "VRAMManager", "BatchConfig", "models"):
         import importlib
@@ -159,6 +161,11 @@ def __getattr__(name: str):
         globals()["VRAMManager"] = _models.VRAMManager
         globals()["BatchConfig"] = _models.BatchConfig
         return globals()[name]
+    if name == "experiments":
+        import importlib
+        mod = importlib.import_module("little_steer.experiments")
+        globals()["experiments"] = mod
+        return mod
     raise AttributeError(f"module 'little_steer' has no attribute {name!r}")
 
 __version__ = "0.2.0"

@@ -49,6 +49,7 @@ class LittleSteerModel:
         use_pretrained_loading: bool = False,
         attn_rename: str | list[str] | None = None,
         mlp_rename: str | list[str] | None = None,
+        force_thinking: bool = False,
         **hf_kwargs: Any,
     ):
         """
@@ -65,10 +66,15 @@ class LittleSteerModel:
                 lives in a nested text_config).
             attn_rename: Name(s) of the attention module (e.g. 'linear_attn' for Qwen3.5).
             mlp_rename: Name(s) of the MLP module.
+            force_thinking: If True, always wrap 'reasoning' role messages in
+                <think> tags even if the tokenizer doesn't indicate thinking support.
+                Use when extracting activations from reasoning traces with a
+                non-reasoning base model (e.g. Qwen2.5-7B with Qwen3.5 data).
             **hf_kwargs: Extra kwargs forwarded to StandardizedTransformer.
         """
         self.model_id = model_id
         self._custom_chat_template = custom_chat_template
+        self._force_thinking = force_thinking
 
         if not use_pretrained_loading and torch_dtype == "auto":
             # nnsight's meta-init path (from_config) passes torch_dtype directly to
@@ -221,6 +227,7 @@ class LittleSteerModel:
             messages,
             chat_template=self._custom_chat_template,
             add_generation_prompt=add_generation_prompt,
+            force_thinking=self._force_thinking,
         )
 
     def format_messages_with_offsets(
@@ -238,6 +245,7 @@ class LittleSteerModel:
             messages,
             formatted_text,
             chat_template=self._custom_chat_template,
+            force_thinking=self._force_thinking,
         )
         return formatted_text, offsets
 

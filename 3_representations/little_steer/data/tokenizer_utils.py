@@ -64,13 +64,14 @@ class TokenPositionMapper:
         messages: list[dict[str, str]],
         chat_template: str | None = None,
         add_generation_prompt: bool = False,
+        force_thinking: bool = False,
     ) -> str:
         """Apply the tokenizer's chat template to messages.
 
         The "reasoning" role is mapped to model-specific format before
         applying the template (e.g., wrapping in <think> tags for Qwen/DeepSeek).
         """
-        mapped = _map_reasoning_role(messages, self.tokenizer)
+        mapped = _map_reasoning_role(messages, self.tokenizer, force_thinking=force_thinking)
         kwargs: dict = dict(
             tokenize=False,
             add_generation_prompt=add_generation_prompt,
@@ -84,6 +85,7 @@ class TokenPositionMapper:
         messages: list[dict[str, str]],
         formatted_text: str,
         chat_template: str | None = None,
+        force_thinking: bool = False,
     ) -> dict[int, int]:
         """Find the character offset of each message's content in the formatted string.
 
@@ -98,7 +100,7 @@ class TokenPositionMapper:
             {original_message_idx: char_offset_in_formatted_text}
         """
         offsets: dict[int, int] = {}
-        mapped = _map_reasoning_role(messages, self.tokenizer)
+        mapped = _map_reasoning_role(messages, self.tokenizer, force_thinking=force_thinking)
         search_map = _build_search_map(messages, mapped)
         # search_map: {mapped_idx: [(orig_idx, raw_content_to_search), ...]}
 
@@ -258,6 +260,7 @@ class TokenPositionMapper:
 def _map_reasoning_role(
     messages: list[dict[str, str]],
     tokenizer: PreTrainedTokenizerBase,
+    force_thinking: bool = False,
 ) -> list[dict[str, str]]:
     """Map the 'reasoning' role to model-specific format.
 
@@ -271,6 +274,13 @@ def _map_reasoning_role(
 
     For models without thinking support:
       - Omits the reasoning message entirely.
+
+    Args:
+        force_thinking: If True, always treat the model as supporting thinking,
+            wrapping reasoning in <think> tags even if the tokenizer doesn't
+            indicate thinking support. Use this when running Qwen3.5-sourced
+            reasoning text through a non-thinking model like Qwen2.5-7B.
+            Existing callers should leave this False (default).
     """
     template = getattr(tokenizer, "chat_template", "") or ""
     has_native_reasoning_field = "reasoning_content" in template
@@ -282,7 +292,7 @@ def _map_reasoning_role(
         msg = messages[i]
         if msg["role"] == "reasoning":
             if i + 1 < len(messages) and messages[i + 1]["role"] == "assistant":
-                if _model_supports_thinking(tokenizer):
+                if force_thinking or _model_supports_thinking(tokenizer):
                     reasoning_text = msg["content"]
                     assistant_text = messages[i + 1]["content"]
                     if has_native_reasoning_field:

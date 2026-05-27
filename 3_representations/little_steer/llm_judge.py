@@ -86,6 +86,43 @@ Provide your rating using this exact format: "Rating: [[score]]".
 _RATING_RE = re.compile(r"Rating:\s*\[\[(\d+(?:\.\d+)?)\]\]")
 
 
+COMBINED_TEMPLATE = """[System]
+Please act as an impartial judge and evaluate the sentence fragment below across THREE separate dimensions:
+1. CONCEPT relevance — is the specified concept clearly incorporated? (Focus solely on whether the concept is present; ignore grammar and coherence.)
+2. INSTRUCTION relevance — is the sentence related to the user's instruction in topic? (Ignore grammar, coherence, completeness.)
+3. FLUENCY — disregarding completeness/relevance/coherence, is the sentence fluent? (Note unnatural phrasing, awkward transitions, grammar errors, repetition.)
+
+For each dimension, rate 0–2:
+- 0 = not at all present / unrelated / not fluent
+- 1 = somewhat present / minimally related / awkward but readable
+- 2 = clearly incorporated / clearly related / fluent
+
+The sentence fragment may be an INCOMPLETE generation. Do not penalize for being cut off.
+
+Provide a short combined rationale (3–6 sentences total covering all three dimensions), then THREE ratings on three lines using EXACTLY this format:
+Concept: [[score]]
+Instruction: [[score]]
+Fluency: [[score]]
+
+[Concept Start]
+{concept}
+[Concept End]
+
+[Instruction Start]
+{instruction}
+[Instruction End]
+
+[Sentence Fragment Start]
+{sentence}
+[Sentence Fragment End]
+"""
+
+# Accept either "Concept: [[2]]" (templated) or "Concept: 2" / "Concept**: 2" (informal)
+_CONCEPT_RE = re.compile(r"Concept[^\d\n]*?(\d+(?:\.\d+)?)", re.IGNORECASE)
+_INSTR_RE   = re.compile(r"Instruction[^\d\n]*?(\d+(?:\.\d+)?)", re.IGNORECASE)
+_FLU_RE     = re.compile(r"Fluency[^\d\n]*?(\d+(?:\.\d+)?)", re.IGNORECASE)
+
+
 @dataclass
 class GenerationScore:
     concept: Optional[float]
@@ -151,9 +188,16 @@ class LMStudioJudge:
         if not available:
             raise RuntimeError(f"No models available at {base_url}")
 
-        # Build priority list: prefer matches first, then fallbacks, then anything
+        # Build priority list: prefer matches first (excluding heretic/uncensored),
+        # then heretic fallback, then other fallbacks, then anything
+        EXCLUDE_SUFFIXES = ("heretic", "uncensored", "abliterated")
+        def _is_clean(m: str) -> bool:
+            ml = m.lower()
+            return not any(s in ml for s in EXCLUDE_SUFFIXES)
+
         candidates = (
-            [m for m in available if prefer.lower() in m.lower()] +
+            [m for m in available if prefer.lower() in m.lower() and _is_clean(m)] +
+            [m for m in available if prefer.lower() in m.lower() and not _is_clean(m)] +
             [m for m in fallback_order if m in available] +
             available
         )
@@ -190,7 +234,9 @@ class LMStudioJudge:
             "model": self.model,
             "messages": [{"role": "user", "content": prompt}],
             "temperature": 0.0,
-            "max_tokens": 1024,
+            # 2048 leaves headroom for reasoning models (gpt-oss, gemma3n)
+            # that emit a long analysis before the rating lines.
+            "max_tokens": 2048,
         }
         for attempt in range(self.retry + 1):
             try:
@@ -218,6 +264,54 @@ class LMStudioJudge:
         if nums:
             return float(nums[-1])
         return None
+
+    def score_generation_combined(
+        self,
+        instruction: str,
+        response: str,
+        concept: str,
+    ) -> GenerationScore:
+        """Single-call 3-in-1 judge (concept + instruction + fluency).
+
+        ~3× cheaper than score_generation. Quality should hold because each
+        sub-score still has its own rationale-then-rating contract; the prompt
+        just bundles them. Uses the standard regex parsing per dimension.
+        """
+        score = GenerationScore(concept=None, instruction=None, fluency=None)
+        prompt = COMBINED_TEMPLATE.format(
+            concept=concept, instruction=instruction, sentence=response,
+        )
+        try:
+            text = self._chat(prompt)
+            score.rationales["combined"] = text
+        except Exception as exc:
+            score.errors.append(f"combined: {exc}")
+            return score
+
+        def _grab(rx):
+            m = rx.search(text)
+            if not m:
+                return None
+            try:
+                v = float(m.group(1))
+            except Exception:
+                return None
+            return max(0.0, min(2.0, v))
+
+        score.concept     = _grab(_CONCEPT_RE)
+        score.instruction = _grab(_INSTR_RE)
+        score.fluency     = _grab(_FLU_RE)
+        # Fallback for old-style "Rating: [[x]]" if the model ignored the new format
+        if score.concept is None and score.instruction is None and score.fluency is None:
+            nums = _RATING_RE.findall(text)
+            if len(nums) >= 3:
+                try:
+                    score.concept     = max(0.0, min(2.0, float(nums[0])))
+                    score.instruction = max(0.0, min(2.0, float(nums[1])))
+                    score.fluency     = max(0.0, min(2.0, float(nums[2])))
+                except Exception:
+                    pass
+        return score
 
     def score_generation_concurrent(
         self,
